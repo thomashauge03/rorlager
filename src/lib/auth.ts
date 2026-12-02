@@ -5,7 +5,7 @@
 // ei utlogging i ei anna fane kan gli forbi.
 
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -159,13 +159,25 @@ export function heimFor(role: string): string {
 }
 
 /**
+ * Sider ein med mellombels passord likevel kan opne. Innlogginga og sjølve
+ * passordsida, ellers ein evig omdirigering, og dei to juridiske sidene, som
+ * berre er lesestoff.
+ */
+const FRITT_FOR_PASSORDKRAV = new Set([NYTT_PASSORD, "/login", "/personvern", "/vilkar"]);
+
+/**
  * Held ein brukar med mellombels passord på NYTT_PASSORD.
  *
  * Ligg i useAuth og ikkje berre i innlogginga: ein som har ei gamal økt, eller
  * skriv /admin rett i adresselinja, skal ikkje kunne gå rundt kravet.
+ *
+ * Stien er med i avhengigheitene fordi PassordVakt står over alle rutene og
+ * ikkje blir montert på nytt ved navigering. Utan han ville tilbake-knappen
+ * frå NYTT_PASSORD sleppe brukaren rett inn igjen.
  */
 export function useKravOmNyttPassord(email: string | null) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { data: måBytte } = useQuery({
     queryKey: måByttePassordKey(email),
     queryFn: fetchMåByttePassord,
@@ -173,8 +185,31 @@ export function useKravOmNyttPassord(email: string | null) {
     staleTime: Infinity,
   });
   useEffect(() => {
-    if (måBytte) navigate(NYTT_PASSORD, { replace: true });
-  }, [måBytte, navigate]);
+    if (måBytte && !FRITT_FOR_PASSORDKRAV.has(pathname)) navigate(NYTT_PASSORD, { replace: true });
+  }, [måBytte, pathname, navigate]);
+}
+
+/**
+ * Den innlogga sin e-post, for vakter som ikkje treng rolla.
+ *
+ * Same rekkjefølgje som useAuth: lyttaren først, så getSession.
+ */
+export function useInnloggaEpost(): string | null {
+  const [email, setEmail] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+      if (alive) setEmail(s?.user?.email ?? null);
+    });
+    supabase.auth.getSession().then(({ data }) => {
+      if (alive) setEmail(data.session?.user?.email ?? null);
+    });
+    return () => {
+      alive = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+  return email;
 }
 
 export type Auth = {

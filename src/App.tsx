@@ -27,6 +27,7 @@ import NotFound from "./pages/NotFound";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { SetupBanner } from "@/components/SetupBanner";
 import { SideTittel } from "@/components/SideTittel";
+import { PassordVakt } from "@/components/PassordVakt";
 import { FeilGrense } from "@/components/FeilGrense";
 
 const queryClient = new QueryClient({
@@ -50,6 +51,7 @@ const App = () => (
         <Sonner />
         <BrowserRouter>
           <SideTittel />
+          <PassordVakt />
           <FeilGrense>
           <Routes>
             <Route path="/" element={<Index />} />

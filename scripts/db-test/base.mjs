@@ -39,6 +39,14 @@ export async function byggBase({ stille = true } = {}) {
     create or replace function auth.uid() returns uuid language sql stable as $$
       select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
 
+    -- Berre kolonnane funksjonane våre les. hm_ma_bytte_passord er language
+    -- sql, og Postgres sjekkar tabellane i kroppen når funksjonen blir laga.
+    create table if not exists auth.users (
+      id uuid primary key,
+      email text,
+      raw_app_meta_data jsonb not null default '{}'::jsonb
+    );
+
     grant usage on schema public to anon, authenticated;
     grant usage on schema auth to anon, authenticated;
   `);

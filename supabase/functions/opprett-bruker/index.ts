@@ -152,10 +152,16 @@ Deno.serve(async (req) => {
   // email_confirm: personen skal kunne logge inn med det samme, uten å vente på
   // en e-post som kanskje havner i spam. Det er superadmin som har bekreftet at
   // adressen stemmer, ved å skrive den inn.
+  //
+  // app_metadata.ma_bytte_passord: samme merke som adminbordet setter, så
+  // hm_ma_bytte_passord() bare har én vei å se på uansett hvem som satte
+  // passordet. Ligger i selve kallet, så kravet står selv om registeret
+  // under feiler.
   const { error: nyFeil } = await admin.auth.admin.createUser({
     email: epost,
     password: passord,
     email_confirm: true,
+    app_metadata: { ma_bytte_passord: true },
   });
 
   let fantesFra = false;
@@ -238,9 +244,12 @@ Deno.serve(async (req) => {
     }
     if (!funnet) return svar({ error: "Kontoen finnes, men ble ikke funnet. Prøv fra Supabase-dashbordet." }, 500);
 
+    // GoTrue fletter app_metadata nøkkel for nøkkel, så provider og annet som
+    // står der fra før, blir stående.
     const { error: byttFeil } = await admin.auth.admin.updateUserById(funnet.id, {
       password: passord,
       email_confirm: true,
+      app_metadata: { ma_bytte_passord: true },
     });
     if (byttFeil) {
       console.error("updateUserById feilet", { epost, av: kallerEpost, feil: byttFeil.message });
@@ -305,21 +314,16 @@ Deno.serve(async (req) => {
   // Både ved oppretting og ved nytt passord: superadmin kjenner det han nettopp
   // satte, så personen skal velge sitt eget før han kommer videre.
   //
-  // Egen oppdatering, ikke en del av upserten over. Er ikke migrasjonen
-  // 20261013100000 kjørt, finnes ikke kolonnen — og da skal brukeren likevel
-  // bli opprettet, bare uten kravet, og superadmin skal få vite det.
+  // Kravet bæres nå av app_metadata-merket, som er satt sammen med passordet
+  // over. Kolonnen settes fortsatt, så registeret viser det samme som
+  // innloggingen. Feiler den, logger vi bare: å stoppe her ville hoppet over
+  // prosjekttilgangen under for et krav som allerede står.
   const { error: merkeFeil } = await admin
     .from("system_users")
     .update({ ma_bytte_passord: true })
     .eq("email", epost);
   if (merkeFeil) {
-    console.error("ma_bytte_passord feilet", { epost, av: kallerEpost, feil: merkeFeil.message });
-    return svar({
-      password: passord,
-      existed: fantesFra,
-      warning:
-        "Passordet er satt, men personen blir ikke bedt om å velge sitt eget ved første innlogging. Er supabase-setup.sql kjørt på nytt?",
-    });
+    console.error("ma_bytte_passord-kolonnen feilet", { epost, av: kallerEpost, feil: merkeFeil.message });
   }
 
   // ── 5. Prosjektene ──

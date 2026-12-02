@@ -44,6 +44,13 @@ await db.exec(`
   create or replace function auth.uid() returns uuid language sql stable as $$
     select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
 
+  -- Same stubb som i base.mjs: hm_ma_bytte_passord les app_metadata herifrå.
+  create table if not exists auth.users (
+    id uuid primary key,
+    email text,
+    raw_app_meta_data jsonb not null default '{}'::jsonb
+  );
+
   grant usage on schema public to anon, authenticated;
   grant usage on schema auth to anon, authenticated;
 
