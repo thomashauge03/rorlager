@@ -3,7 +3,7 @@
 // ei setning.
 
 import { useState } from "react";
-import { Building2, CheckCircle2, Loader2, Paperclip, Send, TriangleAlert } from "lucide-react";
+import { Building2, CheckCircle2, Loader2, Paperclip, Receipt, Send, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { PipeTripletexKoRow } from "@/integrations/supabase/types";
 import { visTripletex } from "@/lib/tripletex";
+import type { FakturaVisning } from "@/lib/tripletex-faktura";
 
 const TONE = {
   ok: "text-success-ink",
@@ -32,12 +33,14 @@ type Props = {
   ko: PipeTripletexKoRow;
   grunnlagNr: number;
   opptatt: boolean;
+  /** Fakturaen i Tripletex: fakturert, betalt, forfalt … null når han ikkje er lesen */
+  faktura?: FakturaVisning | null;
   onSend: (a: { kundenr?: number; intern?: boolean }) => void;
   onLeggVed: (overta: boolean) => void;
   onKontrollert: (fant: boolean) => void;
 };
 
-export function TripletexRad({ ko, grunnlagNr, opptatt, onSend, onLeggVed, onKontrollert }: Props) {
+export function TripletexRad({ ko, grunnlagNr, opptatt, faktura, onSend, onLeggVed, onKontrollert }: Props) {
   const v = visTripletex(ko);
   const [kundenr, setKundenr] = useState("");
   const tal = /^\d{1,9}$/.test(kundenr.trim()) ? Number(kundenr.trim()) : null;
@@ -167,6 +170,16 @@ export function TripletexRad({ ko, grunnlagNr, opptatt, onSend, onLeggVed, onKon
               </AlertDialogContent>
             </AlertDialog>
           ) : null}
+        </div>
+      ) : null}
+
+      {faktura ? (
+        <div className="space-y-0.5">
+          <p className={`flex items-center gap-1.5 text-xs font-semibold ${TONE[faktura.tone]}`}>
+            <Receipt className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {faktura.tekst}
+          </p>
+          {faktura.detalj ? <p className="pl-5 text-xs text-muted-foreground tabular">{faktura.detalj}</p> : null}
         </div>
       ) : null}
     </div>

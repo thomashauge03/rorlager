@@ -117,4 +117,20 @@ describe("TripletexRad", () => {
     expect(screen.getByText("PDF-en er lagt ved")).toBeInTheDocument();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
+
+  it("viser fakturaen frå Tripletex under ordren og vedlegget", () => {
+    render(
+      <TripletexRad
+        ko={rad({ status: "sendt", tripletex_ordre_id: 777, vedlegg_status: "lagt_ved" })}
+        grunnlagNr={42}
+        opptatt={false}
+        faktura={{ tekst: "Forfalt 30.11.26 · faktura 5001", tone: "advar", detalj: "Utestående 1 250,00 kr. Purret 01.12.26." }}
+        onSend={vi.fn()}
+        onLeggVed={vi.fn()}
+        onKontrollert={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Forfalt 30.11.26 · faktura 5001")).toBeInTheDocument();
+    expect(screen.getByText(/Purret 01\.12\.26/)).toBeInTheDocument();
+  });
 });

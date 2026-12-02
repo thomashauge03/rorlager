@@ -10,6 +10,7 @@ import {
   Eye,
   FileDown,
   Loader2,
+  RefreshCw,
   RotateCcw,
   TriangleAlert,
 } from "lucide-react";
@@ -58,6 +59,7 @@ import {
   visTripletex,
   type TripletexSvar,
 } from "@/lib/tripletex";
+import { QK_TRIPLETEX_FAKTURA, fakturaVisning, hentFakturastatus, idagNorsk, skuldarar } from "@/lib/tripletex-faktura";
 import type { OrderWithLines, PipeInvoiceRow, PipePublicSettingsRow } from "@/lib/types";
 
 /** Bestillingar er tidsstempla, men perioden er datoar – lokal dato, ikkje UTC. */
@@ -131,6 +133,25 @@ export function InvoiceTab() {
 
   // Før migrasjonen finst ikkje tabellen. Då er det ingen Tripletex-linjer, og resten av fana står som før
   const tripletexKo = useQuery({ queryKey: QK_TRIPLETEX.ko, queryFn: fetchTripletexKo, retry: false });
+
+  // Vegen tilbake: fakturert, betalt, forfalt. Berre når minst éin ordre finst i Tripletex
+  const harOrdrar = [...(tripletexKo.data?.values() ?? [])].some((k) => !!k.tripletex_ordre_id);
+  const fakturastatus = useQuery({
+    queryKey: QK_TRIPLETEX_FAKTURA,
+    queryFn: hentFakturastatus,
+    enabled: harOrdrar,
+    retry: false,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+  const idag = idagNorsk();
+  const skuld = useMemo(
+    () =>
+      fakturastatus.data
+        ? skuldarar(invoices.data ?? [], (id) => tripletexKo.data?.get(id)?.tripletex_ordre_id, fakturastatus.data, idag)
+        : [],
+    [fakturastatus.data, invoices.data, tripletexKo.data, idag],
+  );
 
   // Ei bestilling som ventar, eller som er avvist, har ingen rør på seg å
   // fakturere. Basen nektar henne uansett (pipe_create_invoice); her blir ho
@@ -762,6 +783,79 @@ export function InvoiceTab() {
         </CardContent>
       </Card>
 
+      {harOrdrar ? (
+        <Card className="hm-card">
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base">Utestående i Tripletex</CardTitle>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9"
+                disabled={fakturastatus.isFetching}
+                onClick={() => void fakturastatus.refetch()}
+              >
+                {fakturastatus.isFetching ? (
+                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                )}
+                Hent status
+              </Button>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Fakturaene som er laget i Tripletex fra grunnlagene her, med det som ikke er betalt ennå.
+              {fakturastatus.dataUpdatedAt ? ` Hentet ${new Date(fakturastatus.dataUpdatedAt).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}.` : ""}
+            </p>
+          </CardHeader>
+          <CardContent>
+            {fakturastatus.isLoading ? (
+              <Skeleton className="h-12 w-full" />
+            ) : fakturastatus.isError ? (
+              <p className="text-sm text-destructive-ink">
+                {fakturastatus.error instanceof Error ? fakturastatus.error.message : "Fikk ikke lest fakturastatusen."}
+              </p>
+            ) : fakturastatus.data === null ? (
+              <p className="text-sm text-muted-foreground">Tripletex-nøkkelen er ikke lagt inn i Supabase.</p>
+            ) : skuld.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Ingen utestående fakturaer fra grunnlagene her.</p>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-foreground tabular">
+                  Totalt utestående <span className="font-semibold">{kr(skuld.reduce((s, k) => s + k.utestaaende, 0))} kr</span>
+                  {skuld.some((k) => k.forfalt > 0) ? (
+                    <>
+                      {" · "}
+                      <span className="font-semibold text-warning-ink">
+                        forfalt {kr(skuld.reduce((s, k) => s + k.forfalt, 0))} kr
+                      </span>
+                    </>
+                  ) : null}
+                </p>
+                <div className="divide-y divide-border rounded-lg border border-border">
+                  {skuld.map((k) => (
+                    <div key={k.kunde} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                      <div className="min-w-[9rem] flex-1">
+                        <p className="truncate text-sm text-foreground">{k.kunde}</p>
+                        <p className="text-xs text-muted-foreground tabular">
+                          Grunnlag nr. {k.grunnlag.join(", ")}
+                          {k.eldsteForfall ? ` · eldste forfall ${shortDate(k.eldsteForfall)}` : ""}
+                          {k.purra ? " · purret" : ""}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right tabular">
+                        <p className="text-sm font-semibold text-foreground">{kr(k.utestaaende)} kr</p>
+                        {k.forfalt > 0 ? <p className="text-xs font-semibold text-warning-ink">forfalt {kr(k.forfalt)} kr</p> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Card className="hm-card">
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Tidligere grunnlag</CardTitle>
@@ -853,6 +947,7 @@ export function InvoiceTab() {
                       ko={ko}
                       grunnlagNr={inv.invoice_number}
                       opptatt={tripletexBusy === inv.id}
+                      faktura={fakturaVisning(ko.tripletex_ordre_id, fakturastatus.data, idag)}
                       onSend={(val) => void sendFraLista(inv, val)}
                       onLeggVed={(overta) => void leggVed(inv, overta)}
                       onKontrollert={(fant) => void kontrollert(inv, fant)}
